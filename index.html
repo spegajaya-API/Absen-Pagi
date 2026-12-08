@@ -380,7 +380,7 @@
           if (hasil.status === 'success' || hasil.status === 'duplicate') {
               await refreshStatusPulangMassal();
               if (currentClass) await renderDaftarSiswa(currentClass, true);
-              alert(hasil.message || `Presensi pulang selesai. ${hasil.jumlah || 0} siswa dicatat.`);
+              tampilkanNotifikasiPresensi(hasil.message || `Presensi pulang selesai. ${hasil.jumlah || 0} siswa dicatat.`, 'success');
           } else {
               throw new Error(hasil.message || 'Server belum mengonfirmasi penutupan pulang.');
           }
@@ -388,7 +388,7 @@
           console.error('Gagal menutup presensi pulang:', error);
           tombol.disabled = false;
           tombol.innerText = teksAwal;
-          alert('Penutupan presensi pulang belum dapat dikonfirmasi. Periksa koneksi dan spreadsheet sebelum mencoba kembali. ' + error.message);
+          tampilkanNotifikasiPresensi('Penutupan presensi pulang belum dapat dikonfirmasi. Periksa koneksi dan spreadsheet. ' + error.message, 'error');
       }
   }
 
@@ -798,6 +798,32 @@
       });
     }
 
+
+    // Notifikasi non-blocking agar petugas dapat langsung melanjutkan presensi.
+    function tampilkanNotifikasiPresensi(pesan, jenis = "info") {
+      let el = document.getElementById("presensi-toast");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "presensi-toast";
+        el.setAttribute("role", "status");
+        el.setAttribute("aria-live", "polite");
+        el.style.cssText = [
+          "position:fixed", "left:50%", "bottom:24px", "transform:translateX(-50%)",
+          "z-index:99999", "max-width:min(92vw,520px)", "padding:12px 18px",
+          "border-radius:10px", "color:#fff", "font:500 14px/1.45 Arial,sans-serif",
+          "box-shadow:0 6px 22px rgba(0,0,0,.22)", "text-align:center",
+          "opacity:0", "transition:opacity .18s ease", "pointer-events:none"
+        ].join(";");
+        document.body.appendChild(el);
+      }
+      el.style.background = jenis === "error" ? "#b91c1c" :
+                            jenis === "success" ? "#166534" : "#334155";
+      el.textContent = pesan;
+      el.style.opacity = "1";
+      if (el._timer) clearTimeout(el._timer);
+      el._timer = setTimeout(() => { el.style.opacity = "0"; }, 2600);
+    }
+
     async function prosesAbsen(nama, noWa, tipe, btnElement) {
       if (!currentClass || !btnElement) return;
 
@@ -842,11 +868,11 @@
           window.lokalAbsenCache[keyMap] = statusFinal;
           delete window.presensiPending[keyMap];
           await renderDaftarSiswa(kelasTarget, true);
-          alert('Presensi berhasil disimpan.');
+          tampilkanNotifikasiPresensi('Presensi berhasil disimpan.', 'success');
         } else if (hasil.status === 'duplicate') {
           delete window.presensiPending[keyMap];
           await renderDaftarSiswa(kelasTarget, true);
-          alert(hasil.message || 'Presensi siswa ini sudah tercatat hari ini.');
+          tampilkanNotifikasiPresensi(hasil.message || 'Presensi siswa ini sudah tercatat hari ini.', 'info');
         } else {
           throw new Error(hasil.message || 'Server belum mengonfirmasi penyimpanan.');
         }
@@ -856,7 +882,7 @@
         // Muat ulang dari server. Jika server tidak bisa dihubungi,
         // fungsi render menampilkan pesan gagal dan tidak menganggap berhasil.
         await renderDaftarSiswa(kelasTarget, false);
-        alert('Presensi belum dapat dikonfirmasi oleh server. Periksa koneksi dan data presensi sebelum mencoba kembali.');
+        tampilkanNotifikasiPresensi('Presensi belum dapat dikonfirmasi. Periksa koneksi dan data presensi.', 'error');
       }
     }
     async function prosesBolos(nama, noWa, btnElement) {
@@ -896,17 +922,17 @@
         if (hasil.status === "success") {
           if (!window.lokalPulangCache) window.lokalPulangCache = {};
           window.lokalPulangCache[keyMap] = "Bolos";
-          alert(`Status Bolos berhasil disimpan pukul ${jamStr}. Catatan presensi pagi tetap utuh.`);
+          tampilkanNotifikasiPresensi(`Status Bolos berhasil disimpan pukul ${jamStr}. Catatan presensi pagi tetap utuh.`, 'success');
         } else if (hasil.status === "duplicate") {
-          alert(hasil.message || "Status pulang sudah tercatat.");
+          tampilkanNotifikasiPresensi(hasil.message || "Status pulang sudah tercatat.", "info");
         } else if (hasil.status === "expired") {
-          alert(hasil.message || "Waktu penandaan Bolos sudah berakhir.");
+          tampilkanNotifikasiPresensi(hasil.message || "Waktu penandaan Bolos sudah berakhir.", "info");
         } else {
           throw new Error(hasil.message || "Server belum mengonfirmasi penyimpanan Bolos.");
         }
       } catch (error) {
         console.error("Gagal menyimpan Bolos:", error);
-        alert("Status Bolos belum dapat dikonfirmasi. Periksa koneksi dan spreadsheet sebelum mencoba kembali.");
+        tampilkanNotifikasiPresensi("Status Bolos belum dapat dikonfirmasi. Periksa koneksi dan spreadsheet.", "error");
       } finally {
         delete window.pulangPending[keyMap];
         await renderDaftarSiswa(kelasTarget, true);
@@ -1029,15 +1055,15 @@
         if (hasil.status === "success") {
           if (!window.lokalDhuhurCache) window.lokalDhuhurCache = {};
           window.lokalDhuhurCache[keyMap] = statusVal;
-          alert("Presensi Dhuhur berhasil disimpan.");
+          tampilkanNotifikasiPresensi("Presensi Dhuhur berhasil disimpan.", "success");
         } else if (hasil.status === "duplicate") {
-          alert(hasil.message || "Presensi Dhuhur sudah tercatat hari ini.");
+          tampilkanNotifikasiPresensi(hasil.message || "Presensi Dhuhur sudah tercatat hari ini.", "info");
         } else {
           throw new Error(hasil.message || "Server belum mengonfirmasi penyimpanan.");
         }
       } catch (error) {
         console.error("Kesalahan presensi Dhuhur:", error);
-        alert("Presensi Dhuhur belum dapat dikonfirmasi. Periksa koneksi dan data pada Spreadsheet.");
+        tampilkanNotifikasiPresensi("Presensi Dhuhur belum dapat dikonfirmasi. Periksa koneksi dan data pada Spreadsheet.", "error");
       } finally {
         delete window.dhuhurPending[keyMap];
         await renderDaftarDhuhurSiswa(kelasTarget, true);
