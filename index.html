@@ -305,6 +305,36 @@
     let dataSiswa = [];
     let currentClass = "";
     let currentDhuhurClass = "";
+
+    // Cache status presensi singkat agar perpindahan kelas tidak selalu menunggu server.
+    let cachePresensiHariIni = null;
+    let waktuCachePresensi = 0;
+    let permintaanPresensiAktif = null;
+    let nomorRenderKelas = 0;
+
+    async function ambilPresensiHariIni() {
+      if (cachePresensiHariIni && (Date.now() - waktuCachePresensi) < 5000) {
+        return cachePresensiHariIni;
+      }
+      if (permintaanPresensiAktif) return permintaanPresensiAktif;
+
+      permintaanPresensiAktif = fetch(`${SCRIPT_URL}?action=getPresensiHariIni`)
+        .then(res => {
+          if (!res.ok) throw new Error('Gagal mengambil data presensi dari server.');
+          return res.json();
+        })
+        .then(data => {
+          if (!data || typeof data !== 'object' || Array.isArray(data)) {
+            throw new Error('Format data presensi dari server tidak valid.');
+          }
+          cachePresensiHariIni = data;
+          waktuCachePresensi = Date.now();
+          return data;
+        })
+        .finally(() => { permintaanPresensiAktif = null; });
+
+      return permintaanPresensiAktif;
+    }
     let autoRefreshTimer = null;
     let autoRefreshDhuhurTimer = null;
     let currentFilteredData = [];
@@ -322,6 +352,9 @@
         .then(res => res.json())
         .then(data => { dataSiswa = data; refreshStatusPulangMassal(); })
         .catch(err => console.error("Gagal memuat data siswa:", err));
+
+      // Ambil status awal di latar belakang agar tidak menunggu saat kelas dipilih.
+      ambilPresensiHariIni().catch(err => console.error("Gagal memuat cache presensi:", err));
     });
 
   // Mengambil tanggal lokal perangkat (WIB), tanpa konversi ke UTC.
@@ -735,14 +768,12 @@
         return;
       }
 
+      const nomorRender = ++nomorRenderKelas;
       let presensiHariIni;
       try {
-        const res = await fetch(`${SCRIPT_URL}?action=getPresensiHariIni`);
-        if (!res.ok) throw new Error('Gagal mengambil data presensi dari server.');
-        presensiHariIni = await res.json();
-        if (!presensiHariIni || typeof presensiHariIni !== 'object' || Array.isArray(presensiHariIni)) {
-          throw new Error('Format data presensi dari server tidak valid.');
-        }
+        presensiHariIni = await ambilPresensiHariIni();
+        // Abaikan respons kelas lama jika pengguna sudah memilih kelas lain.
+        if (nomorRender !== nomorRenderKelas || kelas.toLowerCase() !== currentClass.toLowerCase()) return;
       } catch (e) {
         console.error('Gagal memuat presensi:', e);
         if (!isSilent) {
@@ -866,6 +897,8 @@
         if (hasil.status === 'success') {
           if (!window.lokalAbsenCache) window.lokalAbsenCache = {};
           window.lokalAbsenCache[keyMap] = statusFinal;
+          cachePresensiHariIni = null;
+          waktuCachePresensi = 0;
           delete window.presensiPending[keyMap];
           await renderDaftarSiswa(kelasTarget, true);
           tampilkanNotifikasiPresensi('Presensi berhasil disimpan.', 'success');
@@ -922,6 +955,8 @@
         if (hasil.status === "success") {
           if (!window.lokalPulangCache) window.lokalPulangCache = {};
           window.lokalPulangCache[keyMap] = "Bolos";
+          cachePresensiHariIni = null;
+          waktuCachePresensi = 0;
           tampilkanNotifikasiPresensi(`Status Bolos berhasil disimpan pukul ${jamStr}. Catatan presensi pagi tetap utuh.`, 'success');
         } else if (hasil.status === "duplicate") {
           tampilkanNotifikasiPresensi(hasil.message || "Status pulang sudah tercatat.", "info");
